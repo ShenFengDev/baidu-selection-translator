@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         百度划词右键翻译
 // @namespace    local.baidu.selection.translator
-// @version      2.1.0
+// @version      2.2.0
 // @description  划词右键翻译，支持百度通用/大模型文本/大模型文档翻译及 OpenAI、Claude、Gemini、Ollama。
 // @match        http://*/*
 // @match        https://*/*
@@ -445,6 +445,7 @@
     .hint { font-size:12px; color:var(--st-hint); }
     .menu .hint { padding:5px 10px; }
     .panel { position:fixed; right:20px; top:20px; width:min(540px,calc(100vw - 24px)); max-height:calc(100vh - 40px); overflow:auto; padding:16px; overflow-wrap:anywhere; }
+    .panel[data-anchor="pointer"] { right:auto; }
     .header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
     .title { font-weight:700; font-size:16px; }
     .close { border:0; background:transparent; font-size:22px; padding:0 5px; line-height:1.2; }
@@ -466,7 +467,7 @@
     .section-title { margin:0 0 4px; font-weight:700; }
     .field-note { margin:3px 0 0; font-size:12px; color:var(--st-hint); }
     .prompt { min-height:84px; resize:vertical; }
-    @media (max-width:560px) { .panel { right:8px; top:8px; max-height:calc(100vh - 16px); width:calc(100vw - 16px); } .row { grid-template-columns:1fr; gap:0; } }
+    @media (max-width:560px) { .panel { right:8px; top:8px; max-height:calc(100vh - 16px); width:calc(100vw - 16px); } .panel[data-anchor="pointer"] { right:auto; } .row { grid-template-columns:1fr; gap:0; } }
   `;
   shadow.append(style);
   (document.body || document.documentElement).append(host);
@@ -488,6 +489,9 @@
   let documentPollTimer = null;
   let requestVersion = 0;
   let lastRequestAt = 0;
+  let pointerX = null;
+  let pointerY = null;
+  let panelAnchor = 'corner';
 
   function cancelRequest() {
     requestVersion++;
@@ -508,6 +512,31 @@
     panel.hidden = true;
   }
 
+  function placePanel() {
+    if (panelAnchor !== 'pointer' || pointerX === null || pointerY === null) {
+      panel.removeAttribute('data-anchor');
+      panel.style.left = '';
+      panel.style.top = '';
+      panel.style.right = '';
+      return;
+    }
+    panel.setAttribute('data-anchor', 'pointer');
+    const gap = 14;
+    const margin = 8;
+    panel.style.left = '0px';
+    panel.style.top = '0px';
+    panel.style.right = 'auto';
+    const size = panel.getBoundingClientRect?.() || {};
+    const width = Number(size.width) > 0 ? Number(size.width) : Math.min(540, Math.max(0, innerWidth - margin * 2));
+    const height = Math.min(Number(size.height) > 0 ? Number(size.height) : 0, innerHeight - margin * 2);
+    const overflowRight = pointerX + gap + width > innerWidth - margin;
+    const left = overflowRight ? Math.max(margin, pointerX - gap - width) : pointerX + gap;
+    const overflowBottom = pointerY + gap + height > innerHeight - margin;
+    const top = overflowBottom ? Math.max(margin, pointerY - gap - height) : pointerY + gap;
+    panel.style.left = `${Math.round(left)}px`;
+    panel.style.top = `${Math.round(top)}px`;
+  }
+
   function button(text, callback, primary = false) {
     const node = element('button', primary ? 'action primary' : 'action', text);
     node.type = 'button';
@@ -515,10 +544,12 @@
     return node;
   }
 
-  function beginPanel(title) {
+  function beginPanel(title, anchor = 'pointer') {
     hideMenu();
+    panelAnchor = anchor === 'pointer' && pointerX !== null && pointerY !== null ? 'pointer' : 'corner';
     panel.replaceChildren();
     panel.hidden = false;
+    placePanel();
     const header = element('div', 'header');
     const close = button('×', closePanel);
     close.className = 'close';
@@ -556,7 +587,7 @@
     cancelRequest();
     pendingText = resumeText;
     const config = getConfig();
-    beginPanel(resumeDocument ? '百度文档翻译设置' : '油猴翻译设置');
+    beginPanel(resumeDocument ? '百度文档翻译设置' : '油猴翻译设置', 'corner');
     const form = element('form');
     const feedback = element('div', 'status');
     feedback.setAttribute('role', 'status');
@@ -815,7 +846,7 @@
     cancelRequest();
     const config = getConfig();
     if (baiduCredentialError(config)) { showSettings('', true); return; }
-    beginPanel('百度大模型文档翻译');
+    beginPanel('百度大模型文档翻译', 'corner');
     let quote = null;
     let task = GM_getValue(DOCUMENT_TASK_KEY, null);
     if (!task || typeof task !== 'object') task = null;
@@ -1142,6 +1173,7 @@
           status.className = 'status result-label';
           status.textContent = '翻译完成';
           copy.disabled = false;
+          placePanel();
         },
         onerror: () => fail('网络请求失败，请检查网络、接口地址和油猴跨域权限。'),
         ontimeout: () => fail('翻译请求超时，请稍后重试。'),
@@ -1161,6 +1193,10 @@
     if (event.composedPath().includes(host)) return;
     hideMenu();
     selectedText = readSelection(event);
+    if (Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+      pointerX = event.clientX;
+      pointerY = event.clientY;
+    }
     if (event.shiftKey || !selectedText || !getConfig().quickMenu) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -1171,14 +1207,18 @@
   }, true);
 
   document.addEventListener('pointerdown', event => {
+    if (Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+      pointerX = event.clientX;
+      pointerY = event.clientY;
+    }
     if (!event.composedPath().includes(host)) hideMenu();
   }, true);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') { hideMenu(); closePanel(); }
   }, true);
   window.addEventListener('blur', hideMenu);
-  window.addEventListener('resize', hideMenu);
-  window.addEventListener('scroll', hideMenu, true);
+  window.addEventListener('resize', () => { hideMenu(); if (!panel.hidden) placePanel(); });
+  window.addEventListener('scroll', () => { hideMenu(); if (!panel.hidden) placePanel(); }, true);
 
   GM_registerMenuCommand('翻译选中文字', () => translate(readSelection() || selectedText), { id: 'selection-translator-translate', clickedFrame: true });
   GM_registerMenuCommand('划词翻译设置', () => showSettings(), { id: 'selection-translator-settings', clickedFrame: true });

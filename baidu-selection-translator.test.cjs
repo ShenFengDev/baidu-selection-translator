@@ -48,6 +48,7 @@ function runtime(saved = {}, legacy = {}, options = {}) {
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this._text = ''; this.children = children; }
     setAttribute(name, value) { this.attributes[name] = value; }
+    removeAttribute(name) { delete this.attributes[name]; }
     getAttribute(name) { return this.attributes[name] ?? null; }
     attachShadow() { this._shadow = new Element('shadow'); return this._shadow; }
     focus() { document.activeElement = this; }
@@ -1324,6 +1325,34 @@ test('Changing document inputs or querying another task clears the previous down
     assert.equal(download.hidden, true);
     assert.equal(rt.api.panel.textContent.includes(result.name), false);
   }
+});
+
+test('Translation panel opens beside the pointer and stays inside the viewport', () => {
+  const rt = runtime(DEFAULT_CONFIG);
+  rt.select('hello');
+  rt.document.fire('contextmenu', { path: [rt.document.body], clientX: 300, clientY: 200, shiftKey: false });
+  rt.api.translate('hello');
+  assert.equal(rt.api.panel.getAttribute('data-anchor'), 'pointer');
+  assert.equal(rt.api.panel.style.left, '314px');
+  assert.equal(rt.api.panel.style.top, '214px');
+
+  rt.tick(1200);
+  rt.document.fire('contextmenu', { path: [rt.document.body], clientX: 1270, clientY: 710, shiftKey: false });
+  rt.api.translate('hello');
+  const left = Number.parseInt(rt.api.panel.style.left, 10);
+  const top = Number.parseInt(rt.api.panel.style.top, 10);
+  assert.ok(left >= 8 && left + 220 <= 1280, `left ${left} must stay inside the viewport`);
+  assert.ok(top >= 8 && top <= 712, `top ${top} must stay inside the viewport`);
+});
+
+test('Settings and document panels stay anchored in the corner', () => {
+  const rt = runtime(DEFAULT_CONFIG);
+  rt.select('hello');
+  rt.document.fire('contextmenu', { path: [rt.document.body], clientX: 300, clientY: 200, shiftKey: false });
+  rt.api.showSettings();
+  assert.equal(rt.api.panel.getAttribute('data-anchor'), null);
+  assert.equal(rt.api.panel.style.left, '');
+  assert.equal(rt.api.panel.style.top, '');
 });
 
 async function run() {
