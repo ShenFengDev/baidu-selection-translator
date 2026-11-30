@@ -537,18 +537,17 @@
     panel.setAttribute('data-anchor', 'pointer');
     const gap = 14;
     const margin = 8;
-    panel.style.left = '0px';
-    panel.style.top = '0px';
-    panel.style.right = 'auto';
-    const size = panel.getBoundingClientRect?.() || {};
-    const width = Number(size.width) > 0 ? Number(size.width) : Math.min(540, Math.max(0, innerWidth - margin * 2));
-    const height = Math.min(Number(size.height) > 0 ? Number(size.height) : 0, innerHeight - margin * 2);
+    const measured = panel.getBoundingClientRect?.();
+    const width = measured && Number(measured.width) > 0 ? Number(measured.width) : Math.min(540, Math.max(0, innerWidth - margin * 2));
+    const rawHeight = measured && Number(measured.height) > 0 ? Number(measured.height) : 300;
+    const height = Math.min(rawHeight, innerHeight - margin * 2);
     const overflowRight = anchorX + gap + width > innerWidth - margin;
     const left = overflowRight ? Math.max(margin, anchorX - gap - width) : anchorX + gap;
     const overflowBottom = anchorY + gap + height > innerHeight - margin;
     const top = overflowBottom ? Math.max(margin, anchorY - gap - height) : anchorY + gap;
     panel.style.left = `${Math.round(left)}px`;
     panel.style.top = `${Math.round(top)}px`;
+    panel.style.right = 'auto';
   }
 
   function button(text, callback, primary = false) {
@@ -1111,12 +1110,14 @@
     if (!text) {
       beginPanel('划词翻译');
       panel.append(element('p', 'status', '请先选中要翻译的文字，再右键选择翻译。'));
+      placePanel();
       return;
     }
     const normalizedText = normalizeSource(text);
     if (config.provider !== 'baidu_llm' && encoder.encode(normalizedText).length > MAX_TEXT_LENGTH) {
       beginPanel('划词翻译');
       panel.append(element('p', 'status error', `所选内容超过 ${MAX_TEXT_LENGTH} 个 UTF-8 字节，请分段选择。`));
+      placePanel();
       return;
     }
     if (isBaiduProvider(config.provider) && baiduCredentialError(config, config.provider === 'baidu_llm')) {
@@ -1130,6 +1131,7 @@
     if (Date.now() - lastRequestAt < 900) {
       beginPanel('划词翻译');
       panel.append(element('p', 'status error', '请求间隔太短，请稍后重试。'));
+      placePanel();
       return;
     }
     const version = requestVersion;
@@ -1154,6 +1156,7 @@
       currentRequest = null;
       status.className = 'status error';
       status.textContent = message;
+      placePanel();
     };
     let request;
     try {

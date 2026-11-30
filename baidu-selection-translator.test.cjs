@@ -1380,6 +1380,20 @@ test('Panel keeps its anchor while the pointer moves or the page scrolls', () =>
   assert.equal(rt.api.panel.style.top, '214px');
 });
 
+test('Selection near the bottom keeps the panel fully inside the viewport', () => {
+  const rt = runtime(DEFAULT_CONFIG);
+  rt.select('hello');
+  rt.document.fire('contextmenu', { path: [rt.document.body], clientX: 400, clientY: 700, shiftKey: false });
+  rt.api.translate('hello');
+  const top = Number.parseInt(rt.api.panel.style.top, 10);
+  assert.ok(top + 150 <= 720, `panel bottom ${top + 150} must stay above 720`);
+  const left = Number.parseInt(rt.api.panel.style.left, 10);
+  assert.ok(left >= 8 && left + 220 <= 1280, `left ${left} must stay inside the viewport`);
+  respond(rt.requests[0], { choices: [{ message: { content: '长译文\n'.repeat(30) } }] });
+  const finalTop = Number.parseInt(rt.api.panel.style.top, 10);
+  assert.ok(finalTop + 150 <= 720, `panel bottom ${finalTop + 150} must stay above 720 after the result renders`);
+});
+
 async function run() {
   const passed = [];
   const failures = [];
