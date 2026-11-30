@@ -85,7 +85,11 @@ function runtime(saved = {}, legacy = {}, options = {}) {
   document.activeElement = document.body;
   let selection = '';
   const window = new EventTarget();
-  window.getSelection = () => ({ toString: () => selection });
+  window.getSelection = () => ({
+    toString: () => selection,
+    rangeCount: selection ? 1 : 0,
+    getRangeAt: () => ({ getBoundingClientRect: () => ({ right: 500, bottom: 400, width: 80, height: 20 }) }),
+  });
   const requests = [];
   const commands = [];
   const storage = new Map([
@@ -1353,6 +1357,15 @@ test('Settings and document panels stay anchored in the corner', () => {
   assert.equal(rt.api.panel.getAttribute('data-anchor'), null);
   assert.equal(rt.api.panel.style.left, '');
   assert.equal(rt.api.panel.style.top, '');
+});
+
+test('Panel falls back to the selection rect when no pointer position is known', () => {
+  const rt = runtime(DEFAULT_CONFIG);
+  rt.select('hello');
+  rt.api.translate('hello');
+  assert.equal(rt.api.panel.getAttribute('data-anchor'), 'pointer');
+  assert.equal(rt.api.panel.style.left, '514px');
+  assert.equal(rt.api.panel.style.top, '414px');
 });
 
 async function run() {

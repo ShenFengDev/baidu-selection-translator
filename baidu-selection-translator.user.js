@@ -512,6 +512,18 @@
     panel.hidden = true;
   }
 
+  function selectionAnchor() {
+    try {
+      const selection = window.getSelection?.();
+      if (!selection || !selection.rangeCount) return null;
+      const rect = selection.getRangeAt(0).getBoundingClientRect?.();
+      if (!rect || (!rect.width && !rect.height)) return null;
+      return { x: rect.right, y: rect.bottom };
+    } catch {
+      return null;
+    }
+  }
+
   function placePanel() {
     if (panelAnchor !== 'pointer' || pointerX === null || pointerY === null) {
       panel.removeAttribute('data-anchor');
@@ -546,6 +558,10 @@
 
   function beginPanel(title, anchor = 'pointer') {
     hideMenu();
+    if (anchor === 'pointer' && (pointerX === null || pointerY === null)) {
+      const fallback = selectionAnchor();
+      if (fallback) { pointerX = fallback.x; pointerY = fallback.y; }
+    }
     panelAnchor = anchor === 'pointer' && pointerX !== null && pointerY !== null ? 'pointer' : 'corner';
     panel.replaceChildren();
     panel.hidden = false;
@@ -1213,6 +1229,12 @@
     }
     if (!event.composedPath().includes(host)) hideMenu();
   }, true);
+  document.addEventListener('mousemove', event => {
+    if (Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+      pointerX = event.clientX;
+      pointerY = event.clientY;
+    }
+  }, { capture: true, passive: true });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') { hideMenu(); closePanel(); }
   }, true);
