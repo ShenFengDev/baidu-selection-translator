@@ -491,6 +491,8 @@
   let lastRequestAt = 0;
   let pointerX = null;
   let pointerY = null;
+  let anchorX = null;
+  let anchorY = null;
   let panelAnchor = 'corner';
 
   function cancelRequest() {
@@ -525,7 +527,7 @@
   }
 
   function placePanel() {
-    if (panelAnchor !== 'pointer' || pointerX === null || pointerY === null) {
+    if (panelAnchor !== 'pointer' || anchorX === null || anchorY === null) {
       panel.removeAttribute('data-anchor');
       panel.style.left = '';
       panel.style.top = '';
@@ -541,10 +543,10 @@
     const size = panel.getBoundingClientRect?.() || {};
     const width = Number(size.width) > 0 ? Number(size.width) : Math.min(540, Math.max(0, innerWidth - margin * 2));
     const height = Math.min(Number(size.height) > 0 ? Number(size.height) : 0, innerHeight - margin * 2);
-    const overflowRight = pointerX + gap + width > innerWidth - margin;
-    const left = overflowRight ? Math.max(margin, pointerX - gap - width) : pointerX + gap;
-    const overflowBottom = pointerY + gap + height > innerHeight - margin;
-    const top = overflowBottom ? Math.max(margin, pointerY - gap - height) : pointerY + gap;
+    const overflowRight = anchorX + gap + width > innerWidth - margin;
+    const left = overflowRight ? Math.max(margin, anchorX - gap - width) : anchorX + gap;
+    const overflowBottom = anchorY + gap + height > innerHeight - margin;
+    const top = overflowBottom ? Math.max(margin, anchorY - gap - height) : anchorY + gap;
     panel.style.left = `${Math.round(left)}px`;
     panel.style.top = `${Math.round(top)}px`;
   }
@@ -563,6 +565,8 @@
       if (fallback) { pointerX = fallback.x; pointerY = fallback.y; }
     }
     panelAnchor = anchor === 'pointer' && pointerX !== null && pointerY !== null ? 'pointer' : 'corner';
+    anchorX = panelAnchor === 'pointer' ? pointerX : null;
+    anchorY = panelAnchor === 'pointer' ? pointerY : null;
     panel.replaceChildren();
     panel.hidden = false;
     placePanel();

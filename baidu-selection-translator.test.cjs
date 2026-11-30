@@ -1368,6 +1368,18 @@ test('Panel falls back to the selection rect when no pointer position is known',
   assert.equal(rt.api.panel.style.top, '414px');
 });
 
+test('Panel keeps its anchor while the pointer moves or the page scrolls', () => {
+  const rt = runtime(DEFAULT_CONFIG);
+  rt.select('hello');
+  rt.document.fire('contextmenu', { path: [rt.document.body], clientX: 300, clientY: 200, shiftKey: false });
+  rt.api.translate('hello');
+  rt.document.fire('mousemove', { clientX: 900, clientY: 600 });
+  rt.document.fire('scroll');
+  respond(rt.requests[0], { choices: [{ message: { content: '你好' } }] });
+  assert.equal(rt.api.panel.style.left, '314px');
+  assert.equal(rt.api.panel.style.top, '214px');
+});
+
 async function run() {
   const passed = [];
   const failures = [];
