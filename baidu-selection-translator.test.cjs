@@ -28,6 +28,23 @@ class EventTarget {
 
 function runtime(saved = {}, legacy = {}, options = {}) {
   let document;
+  // 模拟真实面板：高度由已插入内容决定，空面板只有内边距和头部。
+  function panelHeight(panel) {
+    let height = 78;
+    const walk = node => {
+      for (const child of node.children || []) {
+        if (!child || !child.children) continue;
+        const text = typeof child.textContent === 'string' ? child.textContent : '';
+        if (child.className === 'text') height += Math.min(259, 30 + Math.ceil(text.length / 40) * 28);
+        else if (child.className === 'status' || child.className === 'hint') height += 24;
+        else if (child.className === 'actions') height += 44;
+        else if (child.className === 'result-label') height += 22;
+        walk(child);
+      }
+    };
+    walk(panel);
+    return height;
+  }
   class Element extends EventTarget {
     constructor(tag) {
       super();
@@ -58,7 +75,10 @@ function runtime(saved = {}, legacy = {}, options = {}) {
       return this.fire('click', { target: this });
     }
     getRootNode() { return document; }
-    getBoundingClientRect() { return { width: 220, height: 150 }; }
+    getBoundingClientRect() {
+      if (this.className === 'panel') return { width: 540, height: panelHeight(this) };
+      return { width: 220, height: 150 };
+    }
     cloneNode() { const clone = new Element(this.tagName.toLowerCase()); clone.value = this.value; return clone; }
   }
   class Input extends Element { constructor() { super('input'); } }
@@ -217,6 +237,18 @@ test('Right-click opens the selection menu, while Shift or disabled menu preserv
   const disabled = runtime({ quickMenu: false });
   disabled.select('hello');
   assert.equal(menuEvent(disabled).defaultPrevented, undefined);
+});
+
+test('Menu copy item puts the frozen selection on the clipboard and hides the menu', () => {
+  const rt = runtime();
+  rt.select('hello');
+  menuEvent(rt);
+  const copyItem = buttons(rt.api.menu).find(node => node.textContent === '复制选中文字');
+  assert.ok(copyItem, '菜单里应有“复制选中文字”');
+  copyItem.click();
+  assert.equal(rt.clipboard, 'hello');
+  assert.equal(rt.api.menu.hidden, true);
+  assert.equal(rt.requests.length, 0);
 });
 
 test('Input and textarea text selections work; password selection is excluded', () => {
@@ -1331,6 +1363,24 @@ test('Changing document inputs or querying another task clears the previous down
   }
 });
 
+// 把面板的行内样式换算成视口内的实际矩形，用于断言不溢出。
+function panelBox(rt, viewportWidth = 1280, viewportHeight = 720) {
+  const style = rt.api.panel.style;
+  const height = Math.min(rt.api.panel.getBoundingClientRect().height, Number.parseInt(style.maxHeight, 10) || Infinity);
+  const width = rt.api.panel.getBoundingClientRect().width;
+  const top = style.top && style.top !== 'auto' ? Number.parseInt(style.top, 10) : viewportHeight - Number.parseInt(style.bottom, 10) - height;
+  const left = Number.parseInt(style.left, 10);
+  return { top, left, width, height, bottom: top + height, right: left + width };
+}
+function assertInsideViewport(rt, label) {
+  const box = panelBox(rt);
+  assert.ok(box.top >= 0, `${label}: top ${box.top} must not be negative`);
+  assert.ok(box.bottom <= 720, `${label}: bottom ${box.bottom} must stay inside 720`);
+  assert.ok(box.left >= 0, `${label}: left ${box.left} must not be negative`);
+  assert.ok(box.right <= 1280, `${label}: right ${box.right} must stay inside 1280`);
+  return box;
+}
+
 test('Translation panel opens beside the pointer and stays inside the viewport', () => {
   const rt = runtime(DEFAULT_CONFIG);
   rt.select('hello');
@@ -1339,14 +1389,13 @@ test('Translation panel opens beside the pointer and stays inside the viewport',
   assert.equal(rt.api.panel.getAttribute('data-anchor'), 'pointer');
   assert.equal(rt.api.panel.style.left, '314px');
   assert.equal(rt.api.panel.style.top, '214px');
+  assert.equal(rt.api.panel.style.right, 'auto');
+  assert.equal(rt.api.panel.style.bottom, 'auto');
 
   rt.tick(1200);
   rt.document.fire('contextmenu', { path: [rt.document.body], clientX: 1270, clientY: 710, shiftKey: false });
   rt.api.translate('hello');
-  const left = Number.parseInt(rt.api.panel.style.left, 10);
-  const top = Number.parseInt(rt.api.panel.style.top, 10);
-  assert.ok(left >= 8 && left + 220 <= 1280, `left ${left} must stay inside the viewport`);
-  assert.ok(top >= 8 && top <= 712, `top ${top} must stay inside the viewport`);
+  assertInsideViewport(rt, 'pointer near the bottom-right corner');
 });
 
 test('Settings and document panels stay anchored in the corner', () => {
@@ -1355,8 +1404,9 @@ test('Settings and document panels stay anchored in the corner', () => {
   rt.document.fire('contextmenu', { path: [rt.document.body], clientX: 300, clientY: 200, shiftKey: false });
   rt.api.showSettings();
   assert.equal(rt.api.panel.getAttribute('data-anchor'), null);
-  assert.equal(rt.api.panel.style.left, '');
-  assert.equal(rt.api.panel.style.top, '');
+  for (const property of ['left', 'top', 'right', 'bottom', 'maxHeight']) {
+    assert.equal(rt.api.panel.style[property], '', `${property} must be cleared so the corner CSS rule applies`);
+  }
 });
 
 test('Panel falls back to the selection rect when no pointer position is known', () => {
@@ -1380,18 +1430,32 @@ test('Panel keeps its anchor while the pointer moves or the page scrolls', () =>
   assert.equal(rt.api.panel.style.top, '214px');
 });
 
-test('Selection near the bottom keeps the panel fully inside the viewport', () => {
+test('Selection near the bottom anchors the panel bottom and cannot overflow as content grows', () => {
   const rt = runtime(DEFAULT_CONFIG);
   rt.select('hello');
   rt.document.fire('contextmenu', { path: [rt.document.body], clientX: 400, clientY: 700, shiftKey: false });
   rt.api.translate('hello');
-  const top = Number.parseInt(rt.api.panel.style.top, 10);
-  assert.ok(top + 150 <= 720, `panel bottom ${top + 150} must stay above 720`);
-  const left = Number.parseInt(rt.api.panel.style.left, 10);
-  assert.ok(left >= 8 && left + 220 <= 1280, `left ${left} must stay inside the viewport`);
-  respond(rt.requests[0], { choices: [{ message: { content: '长译文\n'.repeat(30) } }] });
-  const finalTop = Number.parseInt(rt.api.panel.style.top, 10);
-  assert.ok(finalTop + 150 <= 720, `panel bottom ${finalTop + 150} must stay above 720 after the result renders`);
+  // 指针在 700，下方只剩 6px，必须翻到指针上方并用 bottom 钉住底边。
+  assert.equal(rt.api.panel.style.bottom, '34px');
+  assert.equal(rt.api.panel.style.top, 'auto');
+  assertInsideViewport(rt, 'pointer near the bottom before the result');
+
+  respond(rt.requests[0], { choices: [{ message: { content: '长译文\n'.repeat(40) } }] });
+  // 内容变高后底边仍是同一条线，只向上扩张。
+  assert.equal(rt.api.panel.style.bottom, '34px');
+  const box = assertInsideViewport(rt, 'pointer near the bottom after the result');
+  assert.equal(box.bottom, 686);
+});
+
+test('A panel taller than the viewport stays scrollable inside it', () => {
+  const rt = runtime(DEFAULT_CONFIG);
+  rt.select('hello');
+  rt.document.fire('contextmenu', { path: [rt.document.body], clientX: 100, clientY: 360, shiftKey: false });
+  rt.api.translate('hello');
+  respond(rt.requests[0], { choices: [{ message: { content: '超长译文。'.repeat(400) } }] });
+  const capped = Number.parseInt(rt.api.panel.style.maxHeight, 10);
+  assert.ok(capped > 0 && capped <= 720, `maxHeight ${capped} must be a positive value inside the viewport`);
+  assertInsideViewport(rt, 'panel taller than the viewport');
 });
 
 async function run() {

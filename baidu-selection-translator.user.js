@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         百度划词右键翻译
 // @namespace    local.baidu.selection.translator
-// @version      2.2.0
+// @version      2.4.0
 // @description  划词右键翻译，支持百度通用/大模型文本/大模型文档翻译及 OpenAI、Claude、Gemini、Ollama。
 // @match        http://*/*
 // @match        https://*/*
@@ -532,22 +532,42 @@
       panel.style.left = '';
       panel.style.top = '';
       panel.style.right = '';
+      panel.style.bottom = '';
+      panel.style.maxHeight = '';
       return;
     }
     panel.setAttribute('data-anchor', 'pointer');
     const gap = 14;
     const margin = 8;
     const measured = panel.getBoundingClientRect?.();
-    const width = measured && Number(measured.width) > 0 ? Number(measured.width) : Math.min(540, Math.max(0, innerWidth - margin * 2));
-    const rawHeight = measured && Number(measured.height) > 0 ? Number(measured.height) : 300;
-    const height = Math.min(rawHeight, innerHeight - margin * 2);
-    const overflowRight = anchorX + gap + width > innerWidth - margin;
-    const left = overflowRight ? Math.max(margin, anchorX - gap - width) : anchorX + gap;
-    const overflowBottom = anchorY + gap + height > innerHeight - margin;
-    const top = overflowBottom ? Math.max(margin, anchorY - gap - height) : anchorY + gap;
+    const width = measured && Number(measured.width) > 0
+      ? Math.min(Number(measured.width), innerWidth - margin * 2)
+      : Math.min(540, Math.max(0, innerWidth - margin * 2));
+    const height = measured && Number(measured.height) > 0 ? Number(measured.height) : 0;
+
+    // 水平方向：优先放指针右侧，右侧放不下就翻到左侧；
+    // 两侧都放不下宽面板时夹紧在视口内，left 固定后宽度不受内容影响。
+    const left = Math.max(margin, Math.min(anchorX + gap, innerWidth - margin - width));
     panel.style.left = `${Math.round(left)}px`;
-    panel.style.top = `${Math.round(top)}px`;
     panel.style.right = 'auto';
+
+    // 垂直方向用 top/bottom 单向锚定：放下方就钉顶边，翻到上方就钉底边。
+    // 内容继续生长只会朝远离指针的方向扩张，配合 maxHeight 永远不会顶出视口。
+    // 面板刚打开时高度还是 0，此时不信任实测值，按可用空间大小选方向。
+    const viewportHeight = Math.max(0, innerHeight - margin * 2);
+    const below = innerHeight - margin - (anchorY + gap);
+    const above = anchorY - gap - margin;
+    const fitsBelow = height > 0 && height <= below;
+    const useBelow = fitsBelow || below >= above;
+    const room = Math.max(0, Math.min(useBelow ? below : above, viewportHeight));
+    if (useBelow) {
+      panel.style.bottom = 'auto';
+      panel.style.top = `${Math.round(anchorY + gap)}px`;
+    } else {
+      panel.style.top = 'auto';
+      panel.style.bottom = `${Math.round(innerHeight - anchorY + gap)}px`;
+    }
+    panel.style.maxHeight = `${Math.round(room)}px`;
   }
 
   function button(text, callback, primary = false) {
@@ -1208,6 +1228,10 @@
 
   menu.append(
     button('翻译选中文字', () => translate(selectedText)),
+    button('复制选中文字', () => {
+      if (selectedText) GM_setClipboard(selectedText, 'text');
+      hideMenu();
+    }),
     button('翻译设置', () => { hideMenu(); showSettings(); }),
     element('div', 'hint', 'Shift + 右键：浏览器原菜单'),
   );
